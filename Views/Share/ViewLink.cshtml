@@ -1,2 +1,94 @@
-@{ ViewData["Title"] = "Shared link"; }
-<section class="simple-state"><div class="state-icon">⌑</div><div class="eyebrow">SAFESEND LINK</div><h1>You're opening a<br /><span>private share.</span></h1><p>This receiver page is part of the original SafeSend experience. Link lookup and browser-side decryption will be connected in a later delivery.</p><a class="button button-primary" asp-controller="Home" asp-action="Index">Back to SafeSend <span>→</span></a></section>
+@{
+    ViewData["Title"] = "Shared link";
+    var available = ViewData["Available"] as bool? ?? false;
+    var shareId = ViewData["ShareId"] as string ?? string.Empty;
+    var label = ViewData["Label"] as string;
+    var oneTime = ViewData["OneTime"] as bool? ?? false;
+    var expiresAt = ViewData["ExpiresAt"] as string;
+}
+@if (!available)
+{
+    <section class="simple-state"><div class="state-icon">×</div><div class="eyebrow">SAFESEND LINK</div><h1>This link has<br /><span>expired.</span></h1><p>It was already viewed, revoked by the sender, or reached its expiry time. The content has been permanently deleted.</p><a class="button button-primary" asp-controller="Home" asp-action="Index">Back to SafeSend <span>→</span></a></section>
+}
+else
+{
+    <section class="simple-state" id="shareState" data-share-id="@shareId" data-expires-at="@expiresAt">
+        <div class="state-icon">⌑</div>
+        <div class="eyebrow">SAFESEND LINK</div>
+        <h1 id="shareHeading">You're opening a<br /><span>private share.</span></h1>
+        <p id="shareIntro">Someone shared <b>@label</b> with you. @(oneTime ? "It can be viewed only once: after you reveal it, the content is deleted from our server." : "It can be viewed until it expires.") Decryption happens in your browser.</p>
+        <div class="reveal-panel" id="revealPanel" hidden>
+            <div class="field" id="revealMessageField" hidden>
+                <label for="revealMessage">Message</label>
+                <textarea id="revealMessage" class="form-control message-input" rows="6" readonly></textarea>
+            </div>
+            <div class="field" id="revealFileField" hidden>
+                <label>Attached file</label>
+                <a class="button button-quiet button-small" id="revealFile" download>Download file</a>
+                <span class="field-hint" id="revealFileName"></span>
+            </div>
+            <span class="field-hint">@(oneTime ? "Save what you need now. This content will not be available again." : "Close this page when you're done.")</span>
+        </div>
+        <p class="preview-message" id="revealStatus" role="status"></p>
+        <button type="button" class="button button-primary" id="revealButton">Reveal content <span>→</span></button>
+        @Html.AntiForgeryToken()
+    </section>
+}
+@section Scripts {
+@if (available)
+{
+<script src="~/js/safesend-crypto.js" asp-append-version="true"></script>
+<script>
+(() => {
+    const state = document.getElementById('shareState');
+    const id = state.dataset.shareId;
+    const button = document.getElementById('revealButton');
+    const status = document.getElementById('revealStatus');
+    const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+    const key = decodeURIComponent(location.hash.slice(1));
+    const say = (text, kind) => { status.textContent = text; status.className = `preview-message ${kind}`; };
+
+    if (!key) {
+        say('This link is incomplete: the part after # (the decryption key) is missing. Ask the sender for the full link.', 'is-warning');
+        button.disabled = true;
+        return;
+    }
+
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+        say('Decrypting…', '');
+        try {
+            const keyCheck = await window.SafeSendCrypto.keyCheck(key);
+            const data = await $.post(`/s/${encodeURIComponent(id)}/open`, { keyCheck, __RequestVerificationToken: token });
+            const content = await window.SafeSendCrypto.decryptEnvelope(key, data.cipherText, data.iv);
+
+            // Remove the key from the address bar and browser history.
+            history.replaceState(null, '', location.pathname);
+
+            if (content.message) {
+                document.getElementById('revealMessage').value = content.message;
+                document.getElementById('revealMessageField').hidden = false;
+            }
+            if (content.file) {
+                const blob = new Blob([content.file.bytes], { type: content.file.type || 'application/octet-stream' });
+                const link = document.getElementById('revealFile');
+                link.href = URL.createObjectURL(blob);
+                link.download = content.file.name || 'safesend-file';
+                document.getElementById('revealFileName').textContent = `${content.file.name} (${Math.max(1, Math.round(content.file.bytes.length / 1024))} KB)`;
+                document.getElementById('revealFileField').hidden = false;
+            }
+            document.getElementById('revealPanel').hidden = false;
+            document.getElementById('shareHeading').innerHTML = 'Here is your<br /><span>private share.</span>';
+            button.style.display = 'none';
+            say(data.oneTime ? 'Revealed. The content has now been deleted from SafeSend.' : 'Revealed.', 'is-success');
+        } catch (error) {
+            const text = error?.responseJSON?.message || error?.message || 'The content could not be opened.';
+            say(text, 'is-warning');
+            // Expired/used links cannot be retried; incomplete keys can be fixed by using the full link.
+            button.disabled = error?.status === 410;
+        }
+    });
+})();
+</script>
+}
+}

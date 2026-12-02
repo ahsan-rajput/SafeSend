@@ -139,3 +139,18 @@ body{background:#f8f8f6;color:#17181b;font-family:Arial,Helvetica,sans-serif;fon
 @media(max-width:430px){
  .hero-copy h1{letter-spacing:-3.5px}.hero-actions{align-items:flex-start;flex-direction:column;gap:17px}.hero-visual{height:280px}.hero-orb{width:210px;height:210px}.file-browse{display:none}.create-card h2{font-size:24px}.form-page-heading h1{letter-spacing:-2.5px}
 }
+
+/* Deliverable 4 additions: reuse the existing palette (#17181b ink, #e9efeb mint, #eceeeb lines, Arial) */
+.nav-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:5px;padding:0 5px;border-radius:999px;background:#17181b;color:#fff;font-size:9px;font-weight:700;vertical-align:1px}
+.nav-count[hidden]{display:none}
+.toast-stack{position:fixed;right:22px;bottom:22px;z-index:20;display:flex;flex-direction:column;gap:10px;max-width:min(340px,calc(100vw - 44px))}
+.toast{display:flex;flex-direction:column;gap:3px;padding:14px 16px;background:#202521;color:#fff;border-radius:12px;box-shadow:0 18px 45px rgba(25,30,27,.18);font-size:11px;line-height:1.5;transition:opacity .4s,transform .4s}
+.toast b{font-size:12px;font-weight:700}.toast span{color:#c9d2cb}
+.toast.is-leaving{opacity:0;transform:translateY(6px)}
+.share-result{margin:18px 0 0}
+.share-result-row{display:flex;gap:10px;align-items:center}
+.share-result-row .form-control{flex:1}
+.reveal-panel{text-align:left;margin:0 auto 28px;max-width:460px}
+.reveal-panel .field{margin-bottom:14px}
+.reveal-panel[hidden],.reveal-panel [hidden],.share-result[hidden]{display:none}
+.status-new{background:#17181b;color:#fff}

@@ -1,14 +1,17 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using SafeSend.Repositories;
+using SafeSend.Services;
 
 namespace SafeSend.Controllers;
 
 [Authorize]
 public class DashboardController(
     IShareLinkRepository repository,
-    IShareLinkSummaryRepository summaryRepository) : Controller
+    IShareLinkSummaryRepository summaryRepository,
+    IMemoryCache cache) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index()
@@ -25,6 +28,7 @@ public class DashboardController(
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var links = await repository.GetByOwnerAsync(userId);
         var summary = await summaryRepository.GetSummaryAsync(userId);
+        var now = DateTime.UtcNow;
         return Json(new
         {
             summary,
@@ -34,7 +38,7 @@ public class DashboardController(
                 x.Label,
                 created = x.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy"),
                 expires = x.ExpiresAtUtc.ToLocalTime().ToString("dd MMM yyyy"),
-                status = x.IsRevoked ? "Revoked" : x.ExpiresAtUtc <= DateTime.UtcNow ? "Expired" : "Active"
+                status = x.StatusAt(now)
             })
         });
     }
@@ -46,6 +50,7 @@ public class DashboardController(
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var revoked = await repository.RevokeAsync(id, userId);
         if (!revoked) return NotFound(new { success = false, message = "The link could not be found or was already revoked." });
-        return Ok(new { success = true, message = "Link revoked." });
+        CacheKeys.InvalidateUser(cache, userId);
+        return Ok(new { success = true, message = "Link revoked. Its encrypted content has been deleted." });
     }
 }

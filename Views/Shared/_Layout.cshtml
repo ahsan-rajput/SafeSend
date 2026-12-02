@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     @await RenderSectionAsync("Styles", required: false)
 </head>
-<body>
+<body data-authenticated="@(User.Identity?.IsAuthenticated == true ? "true" : "false")">
 <header class="site-header">
     <div class="nav-shell">
         <a class="brand" asp-controller="Home" asp-action="Index" aria-label="SafeSend home">◈ <span>SafeSend.</span></a>
@@ -19,6 +19,7 @@
             @if (User.Identity?.IsAuthenticated == true)
             {
                 <a asp-controller="Dashboard" asp-action="Index">My links</a>
+                @await Component.InvokeAsync("NotificationBell")
                 <span class="nav-user">@User.Identity.Name</span>
                 <form asp-controller="Account" asp-action="Logout" method="post" class="nav-form"><button class="button button-quiet button-small" type="submit">Log out</button></form>
             }
@@ -31,8 +32,10 @@
     </div>
 </header>
 <main>@RenderBody()</main>
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
 <footer class="site-footer"><div class="footer-inner"><a class="footer-brand" asp-controller="Home" asp-action="Index">◈ SafeSend.</a><span>Private sharing, made simple.</span><span>© @DateTime.UtcNow.Year SafeSend</span></div></footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
 <script src="~/js/site.js" asp-append-version="true"></script>
 @await RenderSectionAsync("Scripts", required: false)
 </body>

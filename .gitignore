@@ -6,3 +6,5 @@ obj/
 safesend.db
 safesend.db-shm
 safesend.db-wal
+
+publish/

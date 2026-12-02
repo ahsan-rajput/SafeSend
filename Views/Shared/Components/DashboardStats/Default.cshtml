@@ -1,0 +1,6 @@
+@model SafeSend.Repositories.ShareLinkSummary
+<div class="dashboard-stats">
+    <div class="stat-card"><span class="stat-label">TOTAL LINKS</span><strong id="totalLinks">@Model.Total</strong><small>Created with your account</small></div>
+    <div class="stat-card"><span class="stat-label">ACTIVE LINKS</span><strong id="activeLinks">@Model.Active</strong><small>Not revoked, viewed or expired</small></div>
+    <div class="stat-card"><span class="stat-label">EXPIRED / REVOKED</span><strong id="inactiveLinks">@Model.ExpiredOrRevoked</strong><small>No longer available</small></div>
+</div>

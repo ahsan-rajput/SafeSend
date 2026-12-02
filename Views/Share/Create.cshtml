@@ -1,4 +1,9 @@
-@{ ViewData["Title"] = "Create a link"; }
+@{
+    ViewData["Title"] = "Create a link";
+    var presetHours = ViewData["PresetHours"] as int? ?? 24;
+    var oneTimePref = ViewData["OneTime"] as string ?? "true";
+    var maxFileBytes = ViewData["MaxFileBytes"] as int? ?? 5 * 1024 * 1024;
+}
 <section class="form-page create-page">
     <div class="form-page-heading">
         <div class="eyebrow">A PRIVATE SPACE TO SHARE</div>
@@ -27,11 +32,11 @@
                     <span class="file-browse">Browse files</span>
                     <input type="file" id="file" class="file-input" />
                 </label>
-                <span class="field-hint" id="fileName">Small files only. File sharing will be connected in a later delivery.</span>
+                <span class="field-hint" id="fileName">Small files only (up to @(maxFileBytes / (1024 * 1024)) MB). Files are encrypted in your browser before upload.</span>
             </div>
             <div class="field">
                 <label for="expiryPreset">Expiry preset</label>
-                <select id="expiryPreset" class="form-control">
+                <select id="expiryPreset" class="form-control" data-session-preset="@presetHours">
                     <option value="1">1 hour</option>
                     <option value="6">6 hours</option>
                     <option value="24" selected>24 hours</option>
@@ -44,13 +49,21 @@
             </div>
             <input type="hidden" id="linkTitleValue" name="Label" />
             <label class="toggle-card">
-                <span><b>One-time access</b><small>Mark this link as intended for a single view.</small></span>
-                <input type="checkbox" id="oneTime" checked />
+                <span><b>One-time access</b><small>The content is deleted right after the first view.</small></span>
+                <input type="checkbox" id="oneTime" checked data-session-onetime="@oneTimePref" />
                 <i></i>
             </label>
-            <button type="button" class="button button-primary button-wide" id="previewButton">Create link record ↗</button>
+            <button type="button" class="button button-primary button-wide" id="previewButton">Create secure link ↗</button>
             <p class="preview-message" id="previewMessage" role="status"></p>
-            <p class="scope-note">This delivery stores link settings only. Browser encryption and real one-time access will be connected in a later stage.</p>
+            <div class="field share-result" id="shareResult" hidden>
+                <label for="shareUrl">Your secure link</label>
+                <div class="share-result-row">
+                    <input id="shareUrl" class="form-control" type="text" readonly />
+                    <button type="button" class="button button-quiet button-small" id="copyLink">Copy link</button>
+                </div>
+                <span class="field-hint" id="shareResultHint">Copy it now. The key after # is never sent to our server, so we can't show this link again.</span>
+            </div>
+            <p class="scope-note">Your message and file are encrypted in this browser with AES-GCM before upload. SafeSend stores only the encrypted data and deletes it after the allowed view or at expiry.</p>
             </form>
         </div>
         <aside class="create-aside">
@@ -58,19 +71,22 @@
             <h3>Share with<br />intention.</h3>
             <p>Set an expiry that makes sense for the information you're sharing. Shorter access windows reduce unnecessary exposure.</p>
             <div class="aside-divider"></div>
-            <ul><li><span>01</span> Choose an expiry</li><li><span>02</span> Share only with the intended person</li></ul>
+            <ul><li><span>01</span> Choose an expiry</li><li><span>02</span> Share only with the intended person</li><li><span>03</span> Keep this page open to know when it's opened</li></ul>
             <div class="aside-orb"></div>
         </aside>
     </div>
 </section>
 @section Scripts {
+<script src="~/js/safesend-crypto.js" asp-append-version="true"></script>
 <script>
 (() => {
+    const MAX_FILE_BYTES = @maxFileBytes;
+    const defaultHint = document.getElementById('fileName').textContent;
     const fileInput = document.getElementById('file');
     const fileName = document.getElementById('fileName');
     const zone = document.querySelector('.file-dropzone');
     fileInput?.addEventListener('change', () => {
-        fileName.textContent = fileInput.files.length ? `Selected: ${fileInput.files[0].name}` : 'Small files only. File sharing will be connected in a later delivery.';
+        fileName.textContent = fileInput.files.length ? `Selected: ${fileInput.files[0].name}` : defaultHint;
         fileName.classList.toggle('selected-file', fileInput.files.length > 0);
     });
     ['dragenter','dragover'].forEach(name => zone?.addEventListener(name, e => { e.preventDefault(); zone.classList.add('is-dragging'); }));
@@ -84,6 +100,11 @@
 
     const expiry = document.getElementById('expiry');
     const preset = document.getElementById('expiryPreset');
+    const oneTime = document.getElementById('oneTime');
+    // Session preferences (remembered server-side for this browser session).
+    if ([...preset.options].some(o => o.value === preset.dataset.sessionPreset)) preset.value = preset.dataset.sessionPreset;
+    oneTime.checked = oneTime.dataset.sessionOnetime !== 'false';
+
     const setExpiry = () => {
         const date = new Date(Date.now() + Number(preset.value) * 60 * 60 * 1000);
         date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
@@ -92,38 +113,59 @@
     setExpiry();
     preset.addEventListener('change', setExpiry);
 
-    document.getElementById('previewButton')?.addEventListener('click', async () => {
+    const button = document.getElementById('previewButton');
+    const result = document.getElementById('previewMessage');
+    const shareResult = document.getElementById('shareResult');
+    const shareUrl = document.getElementById('shareUrl');
+    let watchingId = null;
+
+    const say = (text, kind) => { result.textContent = text; result.className = `preview-message ${kind}`; };
+
+    window.SafeSendRealtime?.onLinkEvent(e => {
+        if (e.publicId !== watchingId) return;
+        say(e.message, e.type === 'opened' ? 'is-success' : 'is-warning');
+    });
+
+    document.getElementById('copyLink')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(shareUrl.value); }
+        catch { shareUrl.select(); document.execCommand('copy'); }
+        document.getElementById('copyLink').textContent = 'Copied';
+        setTimeout(() => document.getElementById('copyLink').textContent = 'Copy link', 1800);
+    });
+
+    button?.addEventListener('click', async () => {
         const title = document.getElementById('linkTitle').value.trim();
-        const message = document.getElementById('message').value.trim();
-        const hasFile = fileInput.files.length > 0;
-        const result = document.getElementById('previewMessage');
+        const messageInput = document.getElementById('message');
+        const message = messageInput.value;
+        const file = fileInput.files.length ? fileInput.files[0] : null;
         const expiryValue = expiry.value;
 
         if (!title) {
-            result.textContent = 'Please add a title for your link.';
-            result.className = 'preview-message is-warning';
+            say('Please add a title for your link.', 'is-warning');
             document.getElementById('linkTitle').focus();
             return;
         }
-        if (!message && !hasFile) {
-            result.textContent = 'Add a message or choose a file before continuing.';
-            result.className = 'preview-message is-warning';
-            return;
-        }
-        if (!expiryValue || new Date(expiryValue) <= new Date()) {
-            result.textContent = 'Choose an expiry time in the future.';
-            result.className = 'preview-message is-warning';
-            return;
-        }
+        if (title.length < 2) { say('The title must be at least 2 characters.', 'is-warning'); return; }
+        if (!message.trim() && !file) { say('Add a message or choose a file before continuing.', 'is-warning'); return; }
+        if (file && file.size > MAX_FILE_BYTES) { say(`That file is too large. The limit is ${Math.floor(MAX_FILE_BYTES / (1024 * 1024))} MB.`, 'is-warning'); return; }
+        if (!expiryValue || new Date(expiryValue) <= new Date()) { say('Choose an expiry time in the future.', 'is-warning'); return; }
 
-        // The current delivery persists link metadata only. Message/file contents are not uploaded.
-        document.getElementById('linkTitleValue').value = title;
-        const form = document.getElementById('createLinkForm');
-        const payload = new FormData(form);
-        payload.set('ExpiresAtLocal', expiryValue);
-        payload.set('OneTimeAccess', document.getElementById('oneTime').checked);
-
+        button.disabled = true;
+        say('Encrypting in your browser…', '');
         try {
+            const encrypted = await window.SafeSendCrypto.encryptEnvelope(message, file);
+
+            document.getElementById('linkTitleValue').value = title;
+            const form = document.getElementById('createLinkForm');
+            const payload = new FormData(form);
+            payload.set('ExpiresAtLocal', expiryValue);
+            payload.set('ExpiresAtUtc', new Date(expiryValue).toISOString());
+            payload.set('OneTimeAccess', oneTime.checked);
+            payload.set('PresetHours', preset.value);
+            payload.set('CipherText', encrypted.cipherText);
+            payload.set('Iv', encrypted.iv);
+            payload.set('KeyCheck', encrypted.keyCheck);
+
             const data = await $.ajax({
                 url: '/Share/CreateAjax',
                 method: 'POST',
@@ -132,12 +174,25 @@
                 contentType: false,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
-            result.textContent = `${data.message} Record #${data.id}.`;
-            result.className = 'preview-message is-success';
+
+            shareUrl.value = `${location.origin}${data.path}#${encrypted.key}`;
+            shareResult.hidden = false;
+            shareUrl.focus();
+            shareUrl.select();
+            say(`${data.message} (Link ${data.sessionCount} created in this session.)`, 'is-success');
+
+            // Clear the sensitive input from the page now that it's encrypted and stored.
+            messageInput.value = '';
+            fileInput.value = '';
+            fileInput.dispatchEvent(new Event('change'));
+
+            watchingId = data.publicId;
+            window.SafeSendRealtime?.watchLink(data.publicId, data.manageToken).catch(() => {});
         } catch (error) {
-            const messageText = error.responseJSON?.message || 'Something went wrong. Please try again.';
-            result.textContent = messageText;
-            result.className = 'preview-message is-warning';
+            const messageText = error?.responseJSON?.message || error?.message || 'Something went wrong. Please try again.';
+            say(messageText, 'is-warning');
+        } finally {
+            button.disabled = false;
         }
     });
 })();

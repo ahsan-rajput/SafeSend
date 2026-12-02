@@ -2,19 +2,14 @@
 @{
     ViewData["Title"] = "My links";
     var total = Model.Count;
-    var active = Model.Count(x => !x.IsRevoked && x.ExpiresAtUtc > DateTime.UtcNow);
-    var inactive = total - active;
+    var now = DateTime.UtcNow;
 }
 <section class="dashboard-section">
     <div class="dashboard-heading">
         <div><div class="eyebrow">YOUR SPACE</div><h1>My links<span class="heading-period">.</span></h1><p>Keep track of the links associated with your account.</p></div>
         <a class="button button-primary" asp-controller="Share" asp-action="Create">Create new link <span>↗</span></a>
     </div>
-    <div class="dashboard-stats">
-        <div class="stat-card"><span class="stat-label">TOTAL LINKS</span><strong id="totalLinks">@total</strong><small>Created with your account</small></div>
-        <div class="stat-card"><span class="stat-label">ACTIVE LINKS</span><strong id="activeLinks">@active</strong><small>Not revoked or expired</small></div>
-        <div class="stat-card"><span class="stat-label">EXPIRED / REVOKED</span><strong id="inactiveLinks">@inactive</strong><small>No longer available</small></div>
-    </div>
+    @await Component.InvokeAsync("DashboardStats")
     <div class="table-card">
         <div class="table-heading">
             <div><h2>Recent links</h2><p>Your latest sharing activity</p></div>
@@ -32,13 +27,13 @@
                 {
                     @foreach (var link in Model)
                     {
-                        var expired = link.ExpiresAtUtc <= DateTime.UtcNow;
+                        var status = link.StatusAt(now);
                         <tr>
                             <td class="table-primary-text">@link.Label</td>
                             <td>@link.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                             <td>@link.ExpiresAtUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
-                            <td><span class="status-badge @(link.IsRevoked || expired ? "status-muted" : "status-active")">@(link.IsRevoked ? "Revoked" : expired ? "Expired" : "Active")</span></td>
-                            <td>@if (!link.IsRevoked && !expired) { <button type="button" class="text-link revoke-link" data-id="@link.Id">Revoke</button> }</td>
+                            <td><span class="status-badge @(status == "Active" ? "status-active" : "status-muted")">@status</span></td>
+                            <td>@if (status == "Active") { <button type="button" class="text-link revoke-link" data-id="@link.Id">Revoke</button> }</td>
                         </tr>
                     }
                 }
@@ -48,7 +43,7 @@
         <p class="preview-message" id="dashboardMessage" role="status"></p>
         <div style="padding:18px 24px"><button type="button" class="button button-quiet button-small" id="refreshLinks">Refresh links</button></div>
     </div>
-    <p class="dashboard-disclaimer">This dashboard displays link metadata only. Browser encryption and real one-time access are outside this delivery.</p>
+    <p class="dashboard-disclaimer">Content is encrypted in the sender's browser. SafeSend stores only the encrypted data and link details, and deletes the content after it is viewed (one-time links), revoked or expired.</p>
     @Html.AntiForgeryToken()
 </section>
 @section Scripts {
@@ -108,6 +103,8 @@
     }
 
     document.getElementById('refreshLinks').addEventListener('click', refresh);
+    // Live: refresh the table when a link is opened or expires (SignalR notification).
+    document.addEventListener('safesend:notification', () => refresh());
     body.addEventListener('click', async event => {
         const button = event.target.closest('.revoke-link');
         if (!button) return;

@@ -1,0 +1,92 @@
+@model IReadOnlyList<Notification>
+@{
+    ViewData["Title"] = "Notifications";
+    var unread = Model.Count(n => !n.IsRead);
+}
+<section class="dashboard-section">
+    <div class="dashboard-heading">
+        <div><div class="eyebrow">YOUR SPACE</div><h1>Notifications<span class="heading-period">.</span></h1><p>Updates when your links are opened or expire. New ones arrive live.</p></div>
+        <a class="button button-primary" asp-controller="Dashboard" asp-action="Index">My links <span>↗</span></a>
+    </div>
+    <div class="table-card">
+        <div class="table-heading">
+            <div><h2>Recent notifications</h2><p>Your latest 50 updates</p></div>
+            <span class="table-count" id="unreadLabel">@unread unread</span>
+        </div>
+        <div class="table-scroll">
+            <table>
+                <thead><tr><th>TITLE</th><th>DETAILS</th><th>RECEIVED</th><th>STATUS</th></tr></thead>
+                <tbody id="notificationsBody">
+                @if (Model.Count == 0)
+                {
+                    <tr id="emptyRow"><td colspan="4">No notifications yet. You'll be notified here when someone opens one of your links.</td></tr>
+                }
+                else
+                {
+                    @foreach (var n in Model)
+                    {
+                        <tr>
+                            <td class="table-primary-text">@n.Title</td>
+                            <td>@n.Message</td>
+                            <td>@n.CreatedAtUtc.ToString("dd MMM yyyy, HH:mm") UTC</td>
+                            <td><span class="status-badge @(n.IsRead ? "status-muted" : "status-new")">@(n.IsRead ? "Read" : "New")</span></td>
+                        </tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+        <p class="preview-message" id="notificationsMessage" role="status"></p>
+        <div style="padding:18px 24px"><button type="button" class="button button-quiet button-small" id="markAllRead">Mark all as read</button></div>
+    </div>
+    @Html.AntiForgeryToken()
+</section>
+@section Scripts {
+<script>
+(() => {
+    const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+    const body = document.getElementById('notificationsBody');
+    const label = document.getElementById('unreadLabel');
+    const message = document.getElementById('notificationsMessage');
+
+    document.getElementById('markAllRead').addEventListener('click', async () => {
+        try {
+            const data = await $.post('/Notifications/MarkAllRead', { __RequestVerificationToken: token });
+            body.querySelectorAll('.status-new').forEach(b => { b.className = 'status-badge status-muted'; b.textContent = 'Read'; });
+            label.textContent = '0 unread';
+            window.SafeSendRealtime?.updateCount(0);
+            message.textContent = data.message;
+            message.className = 'preview-message is-success';
+        } catch (error) {
+            message.textContent = error.responseJSON?.message || 'Unable to update notifications.';
+            message.className = 'preview-message is-warning';
+        }
+    });
+
+    // Live: prepend new notifications as they arrive.
+    document.addEventListener('safesend:notification', e => {
+        const n = e.detail;
+        document.getElementById('emptyRow')?.remove();
+        const row = document.createElement('tr');
+        const d = new Date(n.createdAt);
+        const pad = v => String(v).padStart(2, '0');
+        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        const when = `${pad(d.getUTCDate())} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+        [n.title, n.message, when].forEach((value, i) => {
+            const cell = document.createElement('td');
+            cell.textContent = value;
+            if (i === 0) cell.className = 'table-primary-text';
+            row.appendChild(cell);
+        });
+        const statusCell = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = 'status-badge status-new';
+        badge.textContent = 'New';
+        statusCell.appendChild(badge);
+        row.appendChild(statusCell);
+        body.prepend(row);
+        label.textContent = `${n.unreadCount} unread`;
+    });
+})();
+</script>
+}
